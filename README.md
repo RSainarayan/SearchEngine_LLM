@@ -50,6 +50,21 @@ streamlit run app.py            # web UI
 pytest                          # tests (no API keys needed)
 ```
 
+## Driver starting from their live location
+
+The weekly plan uses the depot as an estimated start. On the day:
+
+- **Streamlit app → "Driver: start from my location" tab:** pick the route, turn on
+  "Use my phone/computer location" (or type an address / `lat,lng`). The stops are
+  re-ordered from where the driver is, starting no earlier than now, ending back at
+  that spot, with a "Start in Google Maps" button.
+- **Driver page (`outputs/driver_routes.html`):** "Start from my location" opens Google
+  Maps from the phone's position through the stops (planned order) and back.
+
+Browsers only share location on `localhost` or `https://` pages. To use the app's
+location button on a phone, host the app on HTTPS (for example Streamlit Community
+Cloud); over plain `http://<computer-ip>:8501` the driver can type their location instead.
+
 ## Using your own data
 
 - `data/orders.csv` – one row per order: `order_id, customer_name, email, address`

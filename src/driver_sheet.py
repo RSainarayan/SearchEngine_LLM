@@ -1,9 +1,10 @@
 """A phone-friendly HTML page for drivers: each route with tap-to-navigate links."""
 
 from datetime import date, timedelta
+import json
 from html import escape
 
-from .directions import stop_link
+from .directions import MAX_WAYPOINTS, stop_link
 from .windows import min_to_hhmm
 
 STYLE = """
@@ -19,9 +20,15 @@ section { background:var(--card); border:1px solid var(--line); border-radius:12
           padding:16px; margin:0 0 16px; max-width:640px; }
 h2 { font-size:1.1rem; margin:0 0 4px; }
 .meta { color:var(--muted); font-size:.9rem; margin-bottom:12px; }
-a.btn { display:block; text-align:center; background:var(--accent); color:#fff; font-weight:600;
-        text-decoration:none; padding:12px; border-radius:8px; margin:0 0 8px; }
-@media (prefers-color-scheme: dark) { a.btn { color:#16181b; } }
+a.btn, button.btn { display:block; text-align:center; background:var(--accent); color:#fff;
+        font-weight:600; text-decoration:none; padding:12px; border-radius:8px; margin:0 0 8px; }
+button.btn { width:100%; border:0; font:inherit; font-weight:600; cursor:pointer; }
+a.btn.secondary { background:transparent; color:var(--accent); border:1px solid var(--accent); }
+@media (prefers-color-scheme: dark) {
+  a.btn, button.btn { color:#16181b; }
+  a.btn.secondary { color:var(--accent); }
+}
+.status { color:var(--muted); font-size:.85rem; min-height:1.2em; margin:-4px 0 8px; }
 ol { padding-left:1.4rem; margin:12px 0 0; }
 li { padding:10px 0; border-top:1px solid var(--line); }
 .time { font-weight:700; }
@@ -44,11 +51,15 @@ def build_driver_sheet(result, week_start: str) -> str:
         parts.append(f"<h2>{route.day_name} {day.strftime('%d %b')} &middot; Driver {route.driver}</h2>")
         parts.append(f"<div class='meta'>{len(route.stops)} stops &middot; {route.km} km &middot; "
                      f"leave depot {min_to_hhmm(route.start)}, back {min_to_hhmm(route.end)}</div>")
+        stops_json = escape(json.dumps([result.orders[s.order_id].address for s in route.stops]))
+        parts.append(f"<button class='btn' data-stops='{stops_json}' onclick='startHere(this)'>"
+                     "Start from my location</button><div class='status'></div>")
         links = result.route_links(route)
         for i, link in enumerate(links, start=1):
-            label = "Start full route in Google Maps" if len(links) == 1 else \
-                    f"Navigate part {i} of {len(links)}"
-            parts.append(f"<a class='btn' href='{escape(link)}' target='_blank' rel='noopener'>{label}</a>")
+            label = "Start from depot" if len(links) == 1 else \
+                    f"From depot: part {i} of {len(links)}"
+            parts.append(f"<a class='btn secondary' href='{escape(link)}' target='_blank' "
+                         f"rel='noopener'>{label}</a>")
         parts.append("<ol>")
         for stop in route.stops:
             o = result.orders[stop.order_id]
@@ -65,5 +76,39 @@ def build_driver_sheet(result, week_start: str) -> str:
 
     if not result.plan.routes:
         parts.append("<p>No routes planned.</p>")
+    parts.append(SCRIPT.replace("__MAX__", str(MAX_WAYPOINTS)))
     parts.append("</body></html>")
     return "\n".join(parts)
+
+
+# Gets the phone's location and opens Google Maps: here -> stops (planned order) -> here.
+SCRIPT = """<script>
+function mapsUrl(origin, destination, waypoints) {
+  const p = new URLSearchParams({api: "1", origin, destination, travelmode: "driving"});
+  if (waypoints.length) p.set("waypoints", waypoints.join("|"));
+  return "https://www.google.com/maps/dir/?" + p.toString();
+}
+function startHere(btn) {
+  const status = btn.nextElementSibling;
+  const stops = JSON.parse(btn.dataset.stops);
+  if (!navigator.geolocation) { status.textContent = "Location not available on this device."; return; }
+  status.textContent = "Getting your location...";
+  navigator.geolocation.getCurrentPosition(pos => {
+    const here = pos.coords.latitude.toFixed(6) + "," + pos.coords.longitude.toFixed(6);
+    const points = [here, ...stops, here];
+    const legs = [];
+    let i = 0;
+    while (i < points.length - 1) {
+      const end = Math.min(i + __MAX__ + 1, points.length - 1);
+      legs.push(mapsUrl(points[i], points[end], points.slice(i + 1, end)));
+      i = end;
+    }
+    status.textContent = legs.length > 1
+      ? "Opened part 1 of " + legs.length + ". This route has more stops than one link can hold."
+      : "";
+    window.open(legs[0], "_blank");
+  }, err => {
+    status.textContent = "Could not get your location (" + err.message + "). Use 'Start from depot'.";
+  }, {enableHighAccuracy: true, timeout: 15000});
+}
+</script>"""

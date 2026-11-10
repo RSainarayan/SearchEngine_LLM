@@ -3,12 +3,15 @@
 import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
+from streamlit_js_eval import get_geolocation
 
 from src.config import load_config
 from src.directions import stop_link
 from src.driver_sheet import build_driver_sheet
+from src.geocode import geocode_addresses
 from src.mapview import build_map
 from src.pipeline import draft_confirmations, run_pipeline
+from src.replan import parse_latlng, replan_from_location
 from src.schemas import WEEKDAYS
 from src.windows import min_to_hhmm
 
@@ -59,8 +62,69 @@ c4.metric("Total driving (min)", result.plan.total_travel_minutes)
 st.caption("Drivers needed: " + ", ".join(
     f"{WEEKDAYS[d]} {n}" for d, n in sorted(result.plan.drivers_per_day.items())))
 
-tab_map, tab_sched, tab_prefs, tab_emails = st.tabs(
-    ["Map", "Schedule", "Customer answers", "Confirmation emails"])
+tab_driver, tab_map, tab_sched, tab_prefs, tab_emails = st.tabs(
+    ["Driver: start from my location", "Map", "Schedule", "Customer answers",
+     "Confirmation emails"])
+
+with tab_driver:
+    if not result.plan.routes:
+        st.info("No routes planned.")
+    else:
+        st.write("Pick your route, share your location, and the stops are re-ordered "
+                 "starting from where you are now (and ending back here).")
+        labels = [f"{r.day_name} - Driver {r.driver} ({len(r.stops)} stops)"
+                  for r in result.plan.routes]
+        route = result.plan.routes[st.selectbox("Your route", range(len(labels)),
+                                                format_func=lambda i: labels[i])]
+
+        start = None
+        if st.toggle("Use my phone/computer location"):
+            loc = get_geolocation()
+            if loc is None:
+                st.caption("Waiting for location... allow location access if your browser asks.")
+            elif "coords" in loc:
+                start = (loc["coords"]["latitude"], loc["coords"]["longitude"])
+                st.caption(f"Location found (accurate to about {loc['coords'].get('accuracy', 0):.0f} m).")
+            else:
+                st.warning("Could not get your location. Type it below instead.")
+        typed = st.text_input("...or type where you are (address, or lat,lng)")
+        if start is None and typed.strip():
+            start = parse_latlng(typed)
+            if start is None:
+                start = geocode_addresses([typed.strip()]).get(typed.strip())
+                if start is None:
+                    st.error("Google Maps could not find that address.")
+
+        if start is not None:
+            with st.spinner("Re-planning your route from here..."):
+                live = replan_from_location(result, route, start, cfg)
+            for r in live.plan.routes:
+                st.success(f"{len(r.stops)} stops, {r.km} km, leave {min_to_hhmm(r.start)}, "
+                           f"back {min_to_hhmm(r.end)}")
+                for i, link in enumerate(live.links, start=1):
+                    st.link_button("Start in Google Maps" if len(live.links) == 1
+                                   else f"Start part {i}", link, type="primary")
+                st.dataframe(pd.DataFrame([{
+                    "stop": n,
+                    "arrive": min_to_hhmm(s.arrival),
+                    "customer": result.orders[s.order_id].customer_name,
+                    "address": result.orders[s.order_id].address,
+                    "km": s.travel_km,
+                    "notes": result.driver_notes(s.order_id),
+                    "navigate": stop_link(result.orders[s.order_id].address),
+                } for n, s in enumerate(r.stops, start=1)]), hide_index=True,
+                    use_container_width=True,
+                    column_config={"navigate": st.column_config.LinkColumn(
+                        "navigate", display_text="Navigate")})
+                names = {o: result.orders[o].customer_name for o in result.coords}
+                notes = {o: result.driver_notes(o) for o in result.coords}
+                links = {o: stop_link(result.orders[o].address) for o in result.coords}
+                st_folium(build_map(live.plan, start, result.coords, names, notes, links,
+                                    start_label="You are here"),
+                          use_container_width=True, height=450, returned_objects=[],
+                          key="live_map")
+            for oid, reason in live.plan.dropped.items():
+                st.warning(f"{result.orders[oid].customer_name}: {reason}")
 
 with tab_map:
     names = {o: result.orders[o].customer_name for o in result.coords}

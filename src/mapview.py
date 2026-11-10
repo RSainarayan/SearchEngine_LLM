@@ -11,11 +11,12 @@ COLORS = ["red", "blue", "green", "purple", "orange", "darkred", "cadetblue",
 
 def build_map(plan: Plan, depot: tuple[float, float], coords: dict[str, tuple[float, float]],
               names: dict[str, str], notes: dict[str, str],
-              links: dict[str, str] | None = None) -> folium.Map:
+              links: dict[str, str] | None = None,
+              start_label: str = "Depot") -> folium.Map:
     """coords/names/notes/links are keyed by order_id. links = Google Maps directions."""
     links = links or {}
     fmap = folium.Map(location=depot, zoom_start=12)
-    folium.Marker(depot, tooltip="Depot", icon=folium.Icon(color="black", icon="home")).add_to(fmap)
+    folium.Marker(depot, tooltip=start_label, icon=folium.Icon(color="black", icon="home")).add_to(fmap)
 
     for i, route in enumerate(plan.routes):
         color = COLORS[i % len(COLORS)]
