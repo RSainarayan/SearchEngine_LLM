@@ -5,6 +5,7 @@ Gemini can be overloaded ("503 high demand") or slow. To avoid hanging:
 - `.with_fallbacks()` tries the next model in `gemini_fallback_models` if one fails.
 """
 
+import os
 from typing import Callable
 
 from langchain_core.runnables import Runnable
@@ -30,3 +31,21 @@ def with_model_fallbacks(cfg: dict, temperature: float,
     ]
     models = [wrap(chat_model(n, temperature, timeout_s)) for n in names]
     return models[0].with_fallbacks(models[1:]) if len(models) > 1 else models[0]
+
+
+def setup_tracing(debug: bool = False) -> None:
+    """Prints whether LangSmith tracing is on; optionally prints every LangChain step.
+
+    LangSmith is switched on just by these lines in .env (LangChain reads them itself):
+        LANGSMITH_TRACING=true
+        LANGSMITH_API_KEY=...
+        LANGSMITH_PROJECT=delivery-route-organiser
+    """
+    if os.getenv("LANGSMITH_TRACING", "").lower() == "true" and os.getenv("LANGSMITH_API_KEY"):
+        project = os.getenv("LANGSMITH_PROJECT", "default")
+        print(f"LangSmith tracing ON -> project '{project}' at https://smith.langchain.com")
+    else:
+        print("LangSmith tracing off (add LANGSMITH_* settings to .env to turn it on)")
+    if debug:
+        from langchain_core.globals import set_debug
+        set_debug(True)  # prints each chain/prompt/model step with inputs and outputs

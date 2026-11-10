@@ -68,20 +68,30 @@ class PipelineResult:
         return rows
 
 
-def run_pipeline(cfg: dict) -> PipelineResult:
-    orders = load_orders()
+def run_pipeline(cfg: dict, fresh: bool = False, orders=None, replies=None, cache=None,
+                 known_coords: dict | None = None) -> PipelineResult:
+    """Plans routes. With no orders given, uses the sample files in data/.
+    The database version passes orders/replies/cache from src/db/repo.py."""
+    orders = load_orders() if orders is None else orders
     by_id = {o.order_id: o for o in orders}
 
-    prefs = extract_preferences(orders, cfg)
+    prefs = extract_preferences(orders, cfg, use_cache=not fresh, replies=replies, cache=cache)
     windows = {o.order_id: build_windows(o.order_id, prefs[o.order_id], cfg) for o in orders}
 
-    geo = geocode_addresses([cfg["depot_address"]] + [o.address for o in orders])
+    known = dict(known_coords or {})
+    to_find = [a for a in [cfg["depot_address"]] + [o.address for o in orders] if a not in known]
+    geo = {**known, **(geocode_addresses(to_find) if to_find else {})}
     depot = geo[cfg["depot_address"]]
     if depot is None:
         raise RuntimeError(f"Could not find the depot address: {cfg['depot_address']}")
 
     found = [o for o in orders if geo[o.address] is not None]
     coords = {o.order_id: geo[o.address] for o in found}
+    if not found:
+        empty = Plan(routes=[], dropped={}, total_km=0.0, total_travel_minutes=0)
+        for o in orders:
+            empty.dropped[o.order_id] = "Google Maps could not find this address"
+        return PipelineResult(by_id, prefs, windows, depot, coords, empty, cfg["depot_address"])
     matrix = travel_matrix([depot] + [coords[o.order_id] for o in found])
 
     plan = solve_routes([o.order_id for o in found], windows, matrix, cfg)
@@ -111,7 +121,9 @@ def draft_confirmations(result: PipelineResult, cfg: dict) -> dict[str, str]:
                 "window": window,
                 "safe_drop": p.safe_drop_instructions if p.safe_drop_allowed else
                              "No, someone needs to be home",
-            })
+            }, config={"run_name": f"Confirmation email - {o.order_id} {o.customer_name}",
+                       "tags": ["confirmation-email"],
+                       "metadata": {"order_id": o.order_id, "customer": o.customer_name}})
     result.emails = emails
     return emails
 

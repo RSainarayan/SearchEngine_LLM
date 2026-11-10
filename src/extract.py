@@ -51,7 +51,7 @@ def build_extraction_chain(cfg: dict):
     llm = with_model_fallbacks(
         cfg, temperature=0, wrap=lambda m: m.with_structured_output(CustomerPreferences)
     )
-    return _prompt | llm
+    return (_prompt | llm).with_config(run_name="Extract customer preferences")
 
 
 def no_reply_preferences(reason: str = "Customer has not replied yet.") -> CustomerPreferences:
@@ -61,25 +61,49 @@ def no_reply_preferences(reason: str = "Customer has not replied yet.") -> Custo
     )
 
 
-def extract_preferences(orders, cfg: dict, use_cache: bool = True,
-                        verbose: bool = True) -> dict[str, CustomerPreferences]:
-    """Extracts preferences for every order. Cached per order so re-runs are free."""
-    cache_dir = CACHE_DIR / "extracted"
-    cache_dir.mkdir(parents=True, exist_ok=True)
+class FilePreferenceCache:
+    """Saves Gemini's answers in cache/extracted/<order_id>.json (used for sample files).
+    The database version (src/db/repo.py) has the same get/put methods."""
+
+    def __init__(self):
+        self.dir = CACHE_DIR / "extracted"
+        self.dir.mkdir(parents=True, exist_ok=True)
+
+    def get(self, order_id: str, reply: str) -> CustomerPreferences | None:
+        f = self.dir / f"{order_id}.json"
+        if f.exists():
+            cached = json.loads(f.read_text(encoding="utf-8"))
+            if (cached.get("reply") or "").strip() == reply.strip():  # re-read if text changed
+                return CustomerPreferences(**cached["preferences"])
+        return None
+
+    def put(self, order_id: str, reply: str, prefs: CustomerPreferences, model: str) -> None:
+        (self.dir / f"{order_id}.json").write_text(
+            json.dumps({"reply": reply, "preferences": prefs.model_dump(), "model": model},
+                       indent=2), encoding="utf-8")
+
+
+def extract_preferences(orders, cfg: dict, use_cache: bool = True, verbose: bool = True,
+                        replies: dict[str, str] | None = None,
+                        cache=None) -> dict[str, CustomerPreferences]:
+    """Extracts preferences for every order.
+
+    replies: {order_id: reply text}; if not given, read from data/replies/<order_id>.txt.
+    cache:   where answers are saved so each reply is only sent to Gemini once.
+    """
+    cache = cache or FilePreferenceCache()
     results: dict[str, CustomerPreferences] = {}
     todo = []  # (order, reply) pairs that need Gemini
 
     for order in orders:
-        reply = load_reply(order.order_id)
-        if reply is None:
+        reply = replies.get(order.order_id) if replies is not None else load_reply(order.order_id)
+        if not reply:
             results[order.order_id] = no_reply_preferences()
             continue
-        cache_file = cache_dir / f"{order.order_id}.json"
-        if use_cache and cache_file.exists():
-            cached = json.loads(cache_file.read_text(encoding="utf-8"))
-            if cached.get("reply") == reply:  # re-extract if the email text changed
-                results[order.order_id] = CustomerPreferences(**cached["preferences"])
-                continue
+        cached = cache.get(order.order_id, reply) if use_cache else None
+        if cached is not None:
+            results[order.order_id] = cached
+            continue
         todo.append((order, reply))
 
     if todo:
@@ -91,8 +115,15 @@ def extract_preferences(orders, cfg: dict, use_cache: bool = True,
                   for o, r in todo]
         # batch() sends several requests at once; return_exceptions keeps one failure
         # from stopping the rest.
-        outputs = chain.batch(inputs, config={"max_concurrency": int(cfg.get("gemini_concurrency", 5))},
-                              return_exceptions=True)
+        # One config per reply, so each shows up in LangSmith with its own name and metadata.
+        configs = [{
+            "max_concurrency": int(cfg.get("gemini_concurrency", 5)),
+            "run_name": f"Extract preferences - {o.order_id} {o.customer_name}",
+            "tags": ["extract-preferences"],
+            "metadata": {"order_id": o.order_id, "customer": o.customer_name,
+                         **({"tenant": cfg["tenant_slug"]} if cfg.get("tenant_slug") else {})},
+        } for o, _ in todo]
+        outputs = chain.batch(inputs, config=configs, return_exceptions=True)
         for (order, reply), out in zip(todo, outputs):
             if isinstance(out, Exception):
                 if verbose:
@@ -102,18 +133,25 @@ def extract_preferences(orders, cfg: dict, use_cache: bool = True,
                 continue
             if verbose:
                 print(f"  {order.order_id} {order.customer_name}: done")
-            (cache_dir / f"{order.order_id}.json").write_text(
-                json.dumps({"reply": reply, "preferences": out.model_dump()}, indent=2),
-                encoding="utf-8",
-            )
+            cache.put(order.order_id, reply, out, cfg["gemini_model"])
             results[order.order_id] = out
     return results
 
 
 if __name__ == "__main__":
+    import argparse
+
+    from .llm import setup_tracing
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fresh", action="store_true", help="ignore cache, call Gemini again")
+    parser.add_argument("--debug", action="store_true", help="print every LangChain step")
+    args = parser.parse_args()
+    setup_tracing(debug=args.debug)
+
     cfg = load_config()
     orders = load_orders()
-    prefs = extract_preferences(orders, cfg)
+    prefs = extract_preferences(orders, cfg, use_cache=not args.fresh)
     for order in orders:
         print(f"\n=== {order.order_id} {order.customer_name} ===")
         print(prefs[order.order_id].model_dump_json(indent=2))

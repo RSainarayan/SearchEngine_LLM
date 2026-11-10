@@ -20,7 +20,39 @@ st.title("Delivery Route Organiser")
 st.caption("Customer replies → Gemini (LangChain) → time windows → OR-Tools routes → map")
 
 cfg = load_config()
+SIDEBAR_KEYS = ("num_drivers", "max_drivers_per_day", "max_orders_per_route", "max_km_per_route",
+                "shift_start", "shift_end", "solver_time_limit_s")
+
+
+@st.cache_data(ttl=30)
+def tenant_choices() -> list[tuple[str, str, str]]:
+    """(id, slug, name) for every business in the database; empty if the DB isn't running."""
+    try:
+        from src.db.session import list_tenants
+        return [(str(t.id), t.slug, t.name) for t in list_tenants()]
+    except Exception:
+        return []
+
+
 with st.sidebar:
+    st.header("Business")
+    tenants = tenant_choices()
+    options = [None] + tenants
+    picked = st.selectbox(
+        "Data from", options,
+        format_func=lambda t: "Sample files (no database)" if t is None else f"{t[2]} ({t[1]})")
+    tenant_id = picked[0] if picked else None
+    if not tenants:
+        st.caption("Database not reachable: start it with `docker compose up -d`.")
+    if tenant_id:
+        from src.db.repo import tenant_config
+        from src.db.session import tenant_session
+        with tenant_session(tenant_id) as s:
+            cfg = tenant_config(s, cfg)
+    if st.session_state.get("tenant_id") != tenant_id:  # switched business: clear old plan
+        st.session_state.pop("result", None)
+        st.session_state["tenant_id"] = tenant_id
+
     st.header("Settings")
     auto = st.toggle("Let the planner choose the number of drivers",
                      str(cfg["num_drivers"]).lower() == "auto")
@@ -40,11 +72,22 @@ with st.sidebar:
     cfg["solver_time_limit_s"] = st.slider("Solver time (s)", 5, 60, int(cfg["solver_time_limit_s"]))
     run = st.button("Plan routes", type="primary")
 
+if tenant_id:
+    from src.db.data_page import render_data_section
+    render_data_section(tenant_id, picked[2])
+
 if run:
     with st.spinner("Reading replies, geocoding and planning routes..."):
         try:
-            st.session_state["result"] = run_pipeline(cfg)
-            st.session_state["cfg"] = dict(cfg)
+            if tenant_id:
+                from src.db.service import plan_for_tenant
+                result, used_cfg = plan_for_tenant(
+                    tenant_id, load_config(), overrides={k: cfg[k] for k in SIDEBAR_KEYS if k in cfg})
+                st.session_state["result"], st.session_state["cfg"] = result, used_cfg
+                st.toast("Plan saved to the database.")
+            else:
+                st.session_state["result"] = run_pipeline(cfg)
+                st.session_state["cfg"] = dict(cfg)
         except Exception as exc:  # show setup problems (missing keys etc.) in the page
             st.error(str(exc))
 

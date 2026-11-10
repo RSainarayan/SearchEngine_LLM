@@ -50,6 +50,62 @@ streamlit run app.py            # web UI
 pytest                          # tests (no API keys needed)
 ```
 
+## Database (multi-tenant)
+
+Each delivery business is a **tenant**. Its customers, orders, replies, drivers and saved
+plans live in PostgreSQL, and **row-level security** in the database makes sure a business
+only ever sees its own rows (the app logs in as a normal user, `route_app`).
+
+```bash
+docker compose up -d                                   # start PostgreSQL (Docker Desktop)
+.venv\Scripts\python -m src.db init                    # create tables + security rules
+.venv\Scripts\python -m src.db create-tenant "Jenny's Deliveries" jennys
+.venv\Scripts\python -m src.db import jennys my_orders.xlsx      # or .csv; --kind drivers
+.venv\Scripts\python -m src.db seed-sample jennys      # or load the sample data
+.venv\Scripts\python -m src.db plan jennys             # plan from the database (saved)
+.venv\Scripts\python -m src.db list-tenants
+```
+
+In the Streamlit app, pick the business under **Business → Data from**, then use
+**Your data → Upload spreadsheet**. Templates: `data/templates/`. Orders sheet columns:
+`order_id, customer_name, email, address` (required) and `phone, notes, reply` (optional;
+`reply` holds the customer's reply text until Gmail is connected). Re-uploading a sheet
+updates existing orders/customers instead of duplicating them.
+
+| Table | Holds |
+|---|---|
+| `tenants` | each business + its settings (override `config.yaml`) |
+| `customers`, `drivers` | contacts (unique email per business) |
+| `orders` | deliveries, status, Gmail thread id (for the Gmail step) |
+| `replies` | reply text + Gemini's extracted answers (read once, then reused) |
+| `route_plans`, `route_stops` | saved plans |
+| `import_batches` | upload history with row errors |
+
+## Seeing what LangChain does (LangSmith)
+
+1. Create a free account at https://smith.langchain.com, then **Settings → API Keys → Create API Key**.
+2. In `.env` (not `.env.example`), fill in and un-comment:
+   ```
+   LANGSMITH_TRACING=true
+   LANGSMITH_API_KEY=<your key>
+   LANGSMITH_PROJECT=delivery-route-organiser
+   ```
+3. Run with fresh Gemini calls (cached answers make no LangChain calls, so no traces):
+   ```bash
+   .venv\Scripts\python main.py --fresh --emails
+   ```
+4. Open the project in LangSmith. Each customer appears as
+   "Extract preferences - <order> <name>": the prompt, the email, Gemini's structured
+   answer, which model (or fallback) answered, time and tokens. Confirmation emails
+   appear as "Confirmation email - …".
+
+Without LangSmith, `--debug` prints the same steps in the terminal:
+```bash
+.venv\Scripts\python -m src.extract --fresh --debug
+```
+
+Note: traces send the prompts (including customer emails) to LangSmith.
+
 ## Driver starting from their live location
 
 The weekly plan uses the depot as an estimated start. On the day:

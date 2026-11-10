@@ -2,6 +2,8 @@
 
     python main.py              # plan routes, write outputs/schedule.csv and outputs/map.html
     python main.py --emails     # also draft confirmation emails into outputs/emails/
+    python main.py --fresh      # call Gemini again (needed to see new LangSmith traces)
+    python main.py --debug      # print every LangChain step in the terminal
 """
 
 import argparse
@@ -11,6 +13,7 @@ import pandas as pd
 from src.config import OUTPUT_DIR, load_config
 from src.directions import stop_link
 from src.driver_sheet import build_driver_sheet
+from src.llm import setup_tracing
 from src.mapview import build_map
 from src.pipeline import draft_confirmations, run_pipeline
 from src.schemas import WEEKDAYS
@@ -21,13 +24,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--emails", action="store_true", help="draft confirmation emails")
     parser.add_argument("--drivers", help='override num_drivers: a number or "auto"')
+    parser.add_argument("--fresh", action="store_true",
+                        help="ignore cached Gemini answers and call Gemini again")
+    parser.add_argument("--debug", action="store_true", help="print every LangChain step")
     args = parser.parse_args()
+    setup_tracing(debug=args.debug)
 
     cfg = load_config()
     if args.drivers:
         cfg["num_drivers"] = args.drivers
 
-    result = run_pipeline(cfg)
+    result = run_pipeline(cfg, fresh=args.fresh)
     OUTPUT_DIR.mkdir(exist_ok=True)
 
     plan = result.plan

@@ -32,4 +32,5 @@ _prompt = ChatPromptTemplate.from_messages(
 
 
 def build_confirmation_chain(cfg: dict):
-    return _prompt | with_model_fallbacks(cfg, temperature=0.3) | StrOutputParser()
+    chain = _prompt | with_model_fallbacks(cfg, temperature=0.3) | StrOutputParser()
+    return chain.with_config(run_name="Draft confirmation email")
