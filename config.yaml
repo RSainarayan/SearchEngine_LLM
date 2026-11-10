@@ -1,0 +1,53 @@
+# Delivery Route Organiser settings. Change these to match your business.
+
+depot_address: "Flinders Street Station, Melbourne VIC 3000, Australia"
+
+# Monday of the week you are planning (YYYY-MM-DD).
+week_start: "2026-11-16"
+
+# Drivers per day: a number, or "auto" to let the planner decide from the
+# number of orders and the distances (up to max_drivers_per_day).
+num_drivers: auto
+max_drivers_per_day: 5
+
+# Limits per route (one driver, one day). Leave max_km_per_route empty for no limit.
+max_orders_per_route: 6
+max_km_per_route: 120
+
+# Each extra route counts as this many km, so the planner only adds a driver when it
+# saves more driving than that (or when routes are full).
+route_fixed_cost_km: 20
+
+# Days the drivers work. Saturday/Sunday customers are only visited if listed here.
+working_days: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+
+# Driver shift (24h clock).
+shift_start: "08:00"
+shift_end: "19:00"
+
+# Customers who did not say they are OK after 5 pm are only visited before this time.
+standard_end: "17:00"
+
+# Default hours for business addresses.
+business_start: "09:00"
+business_end: "17:00"
+
+# Minutes spent at each stop (parking, handover).
+service_minutes: 10
+
+# Extra cost (in km) for delivering on a day the customer did not prefer.
+# Higher = preferred days matter more than saving a few km.
+non_preferred_day_penalty_km: 40
+
+# Each hour a driver is out (driving or waiting between stops) counts as this many km.
+# Higher = shorter working days with less idle time, even if it means a bit more driving.
+driver_hour_cost_km: 10
+
+# How long OR-Tools searches for a better plan (seconds).
+solver_time_limit_s: 20
+
+# Gemini model used by LangChain, plus models to try if it is overloaded or fails.
+gemini_model: "gemini-3.6-flash"
+gemini_fallback_models: ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+gemini_timeout_s: 90       # give up on a single call after this long
+gemini_concurrency: 5      # replies sent to Gemini at the same time

@@ -1,0 +1,11 @@
+order_id,customer_name,email,address
+1001,Priya Nair,priya.nair@example.com,"120 Lygon St, Carlton VIC 3053, Australia"
+1002,Tom Becker,tom.becker@example.com,"45 Chapel St, Windsor VIC 3181, Australia"
+1003,Greenleaf Cafe,orders@greenleaf.example.com,"210 Brunswick St, Fitzroy VIC 3065, Australia"
+1004,Maria Lopez,maria.lopez@example.com,"18 Acland St, St Kilda VIC 3182, Australia"
+1005,Ahmed Khan,ahmed.khan@example.com,"77 Sydney Rd, Brunswick VIC 3056, Australia"
+1006,Nguyen Accounting,admin@nguyenacc.example.com,"350 Collins St, Melbourne VIC 3000, Australia"
+1007,Sarah O'Brien,sarah.obrien@example.com,"9 Bridge Rd, Richmond VIC 3121, Australia"
+1008,Liam Chen,liam.chen@example.com,"64 Glenferrie Rd, Hawthorn VIC 3122, Australia"
+1009,Olivia Rossi,olivia.rossi@example.com,"150 Racecourse Rd, Flemington VIC 3031, Australia"
+1010,Ben Walker,ben.walker@example.com,"33 Puckle St, Moonee Ponds VIC 3039, Australia"
