@@ -4,6 +4,7 @@ tenants          one row per delivery business (organisation) + its settings
 customers        people/businesses receiving deliveries (unique email per tenant)
 drivers          the tenant's drivers
 orders           one delivery; links to a customer; tracks status + Gmail thread
+gmail_accounts   the business's connected Gmail (encrypted OAuth token)
 replies          customer replies to the questions email + Gemini's extracted answers
 import_batches   history of spreadsheet uploads (what was imported, row errors)
 route_plans      a saved weekly plan; route_stops = its stops in order
@@ -95,6 +96,7 @@ class Order(TimestampMixin, TenantOwned, Base):
     status: Mapped[str] = mapped_column(String(30), default="new")
     # Filled in by the Gmail step: replies arrive in this thread.
     gmail_thread_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    gmail_question_message_id: Mapped[str | None] = mapped_column(String(100))
     questions_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     customer: Mapped[Customer] = relationship(back_populates="orders")
     replies: Mapped[list["Reply"]] = relationship(
@@ -115,6 +117,16 @@ class Reply(TimestampMixin, TenantOwned, Base):
     extracted_model: Mapped[str | None] = mapped_column(String(100))
     extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     order: Mapped[Order] = relationship(back_populates="replies")
+
+
+class GmailAccount(TimestampMixin, TenantOwned, Base):
+    """The business's connected Gmail. The OAuth token is stored encrypted."""
+    __tablename__ = "gmail_accounts"
+    __table_args__ = (UniqueConstraint("tenant_id"),)  # one mailbox per business for now
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(320))
+    token_encrypted: Mapped[str] = mapped_column(Text)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ImportBatch(TimestampMixin, TenantOwned, Base):
@@ -157,4 +169,5 @@ class RouteStop(TenantOwned, Base):
 
 
 TENANT_TABLES = [t.__tablename__ for t in
-                 (Customer, Driver, Order, Reply, ImportBatch, RoutePlan, RouteStop)]
+                 (Customer, Driver, Order, Reply, GmailAccount, ImportBatch, RoutePlan,
+                  RouteStop)]

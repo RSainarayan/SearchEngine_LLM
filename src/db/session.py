@@ -53,6 +53,8 @@ def tenant_session(tenant_id: uuid.UUID | str):
         yield s
 
 
+NEW_COLUMNS = [("orders", "gmail_question_message_id", "VARCHAR(100)")]
+
 _CURRENT_TENANT = "NULLIF(current_setting('app.tenant_id', true), '')::uuid"
 
 
@@ -61,6 +63,10 @@ def init_db() -> None:
     engine = admin_engine()
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
+        # Columns added after the first version (create_all only adds new tables).
+        # A migration tool such as Alembic takes over this job as the schema grows.
+        for table, column, sql_type in NEW_COLUMNS:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {sql_type}"))
         for table in TENANT_TABLES + ["tenants"]:
             column = "id" if table == "tenants" else "tenant_id"
             conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))

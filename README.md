@@ -81,6 +81,35 @@ updates existing orders/customers instead of duplicating them.
 | `route_plans`, `route_stops` | saved plans |
 | `import_batches` | upload history with row errors |
 
+## Gmail (send questions, read replies)
+
+**One-time Google Cloud setup** (same project as your Maps key):
+1. **APIs & Services → Library → Gmail API → Enable.**
+2. **Google Auth Platform / OAuth consent screen:** User type **External**, app name, your
+   email. Under **Audience → Test users**, add the Gmail address you'll send from.
+   (Leave it in "Testing": no Google review needed for your own test users.)
+3. **Clients → Create client → Application type "Desktop app"** → Download JSON →
+   save it as `secrets/gmail_client_secret.json` (the `secrets/` folder is git-ignored).
+
+**Use it:**
+```bash
+.venv\Scripts\python -m src.gmail connect jennys          # sign in with Google once
+.venv\Scripts\python -m src.gmail send-questions jennys   # emails orders with status "new"
+.venv\Scripts\python -m src.gmail fetch-replies jennys    # reads replies into the database
+.venv\Scripts\python -m src.db plan jennys                # plan with the new replies
+```
+Or in the app: **Your data → Gmail** (Connect, Send questions, Check for replies).
+
+- **Test mode is on by default:** every email goes to *your own* inbox as
+  `you+order1001@...`, so you can reply to it yourself and see the whole flow. Only
+  `python -m src.gmail live jennys on` (or the app toggle) sends to real customers.
+- Each sent email's **thread id** is saved on the order; replies are read from that
+  thread only, quoted text is removed, and the thread gets the label **Delivery replies**.
+- The Gmail token is stored **encrypted** in the database (`TOKEN_ENCRYPTION_KEY`,
+  created in `.env` on first connect).
+- Before letting *other* businesses connect their Gmail, Google requires app verification
+  and a security assessment for the Gmail read permission (see the scaling notes).
+
 ## Seeing what LangChain does (LangSmith)
 
 1. Create a free account at https://smith.langchain.com, then **Settings → API Keys → Create API Key**.

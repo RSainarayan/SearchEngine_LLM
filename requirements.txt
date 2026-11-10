@@ -15,3 +15,6 @@ streamlit-js-eval>=1.0
 sqlalchemy>=2.0
 psycopg[binary]>=3.2
 openpyxl>=3.1
+google-api-python-client>=2.150
+google-auth-oauthlib>=1.2
+cryptography>=43
