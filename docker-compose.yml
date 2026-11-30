@@ -1,0 +1,22 @@
+# Local PostgreSQL for development.   Start: docker compose up -d   Stop: docker compose down
+services:
+  db:
+    image: postgres:16.10
+    container_name: route-organiser-db
+    environment:
+      POSTGRES_DB: route_organiser
+      POSTGRES_USER: route_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-admin_dev_pw}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_dev_pw}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U route_admin -d route_organiser"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  pgdata:
